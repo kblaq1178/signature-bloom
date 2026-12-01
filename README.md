@@ -1,5 +1,7 @@
 # Signature Bloom
 
+**Live: <https://signature-bloom-omega.vercel.app/>**
+
 **Every quantum-safe transaction grows a flower.**
 
 Every QoreChain transaction is signed twice: once with a 64-byte classical
@@ -10,8 +12,6 @@ Bloom reads both signatures from the chain and draws them, one petal per byte.
 Built for the QoreChain **Build Before Q-Day** fest, Quantum Pass level: the app
 sends a hybrid post-quantum transaction through QoreX and reads it back from the
 chain.
-
-**Live: <https://signature-bloom-omega.vercel.app>**
 
 - A planted bloom: [first bloom from Lagos 🌸](https://signature-bloom-omega.vercel.app/tx/A0B8EA70EE67A91CE52D766A5C38C39B1A8C29558DFE0ACFE2FEF0BF80E97084)
 - A garden, with the key-registration seed: [qor1gcand6vd…w5mnwv](https://signature-bloom-omega.vercel.app/address/qor1gcand6vdvu57e0majdmyyktg26zh0mh9w5mnwv)
