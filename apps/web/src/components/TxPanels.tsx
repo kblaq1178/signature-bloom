@@ -126,7 +126,7 @@ export function TxDetails({ tx }: { tx: BloomTx }): JSX.Element {
         <div className="kv__wide">
           <dt>Signer</dt>
           <dd className="mono break">
-            {tx.sender ? <a href={`/?address=${tx.sender}#my-garden`}>{tx.sender}</a> : "unknown"}
+            {tx.sender ? <a href={`/address/${tx.sender}`}>{tx.sender}</a> : "unknown"}
           </dd>
         </div>
         <div className="kv__wide">

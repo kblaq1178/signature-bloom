@@ -1,9 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { FEATURED_ADDRESS, REST_URL } from "../lib/config.js";
 import { fmtInt } from "../lib/format.js";
 import { fetchTxs, isAddress, senderQuery, type BloomTx } from "../lib/tx.js";
 import { BloomCanvas } from "./BloomCanvas.js";
+
+/** Shareable link to an address's garden. */
+export const gardenPath = (address: string) => `/address/${address}`;
+
+/** The address in /address/<qor1…>, if this page is one. */
+function addressFromPath(): string | null {
+  const m = window.location.pathname.match(/^\/address\/([0-9a-z]+)\/?$/);
+  return m && isAddress(m[1]) ? m[1] : null;
+}
 
 /** MsgRegisterPQCKey / MsgRegisterPQCKeyV2: signed classically by design, since it registers the PQ key. */
 function isKeyRegistration(tx: BloomTx): boolean {
@@ -77,11 +86,23 @@ export function LiveGarden({ txs, error, onRefresh }: LiveProps): JSX.Element {
 }
 
 export function MyGarden({ connected }: { connected: string | null }): JSX.Element {
-  const initial = new URLSearchParams(window.location.search).get("address") ?? "";
+  const fromPath = addressFromPath();
+  const initial = fromPath ?? new URLSearchParams(window.location.search).get("address") ?? "";
   const [input, setInput] = useState(initial);
   const [address, setAddress] = useState(isAddress(initial) ? initial : "");
   const [txs, setTxs] = useState<BloomTx[] | null>(null);
   const [state, setState] = useState<"idle" | "loading" | "error">("idle");
+
+  // /address/<qor1…> is a shareable garden link: jump to it once its blooms are in.
+  const jumped = useRef(false);
+  useEffect(() => {
+    if (!fromPath || jumped.current || (state !== "error" && txs === null)) return;
+    jumped.current = true;
+    // Effects run after layout, so the section is in place; no animation frame needed
+    // (frames don't run in background tabs).
+    // "instant" overrides the stylesheet's smooth scrolling, which stalls in background tabs.
+    document.getElementById("my-garden")?.scrollIntoView({ block: "start", behavior: "instant" });
+  }, [fromPath, txs, state]);
 
   // Fill in the wallet's address when QoreX connects, unless one is already shown.
   useEffect(() => {
@@ -112,9 +133,10 @@ export function MyGarden({ connected }: { connected: string | null }): JSX.Eleme
     if (!isAddress(a)) return;
     setInput(a);
     setAddress(a);
-    const url = new URL(window.location.href);
-    url.searchParams.set("address", a);
-    window.history.replaceState(null, "", url);
+    // Keep the URL shareable: /address/<qor1…> (tx pages keep their own path).
+    if (!window.location.pathname.startsWith("/tx/")) {
+      window.history.replaceState(null, "", gardenPath(a));
+    }
   }
 
   function submit(e: React.FormEvent): void {

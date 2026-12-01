@@ -5,7 +5,7 @@
   "description": "Generative art from QoreChain hybrid (secp256k1 + ML-DSA-87) transaction signatures.",
   "license": "MIT",
   "engines": {
-    "node": ">=22.13"
+    "node": "22.x"
   },
   "packageManager": "pnpm@12.25.1",
   "scripts": {
