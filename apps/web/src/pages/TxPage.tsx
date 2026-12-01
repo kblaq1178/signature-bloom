@@ -4,8 +4,13 @@ import { BloomCanvas } from "../components/BloomCanvas.js";
 import { REST_URL } from "../lib/config.js";
 import { fetchTx, TxNotFoundError, type BloomTx } from "../lib/tx.js";
 
+// A just-planted tx can take a few blocks to be indexed; keep asking for ~40 s.
+const RETRY_MS = 2000;
+const MAX_TRIES = 20;
+
 type State =
   | { kind: "loading" }
+  | { kind: "waiting"; tries: number }
   | { kind: "error"; message: string }
   | { kind: "ok"; tx: BloomTx };
 
@@ -33,21 +38,33 @@ export function TxPage({ hash }: { hash: string }): JSX.Element {
 
   useEffect(() => {
     let cancelled = false;
+    let timer: number | undefined;
     setState({ kind: "loading" });
-    fetchTx(REST_URL, hash)
-      .then((tx) => !cancelled && setState({ kind: "ok", tx }))
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        const message =
-          err instanceof TxNotFoundError
-            ? "This transaction isn't on qorechain-diana (yet). New transactions can take a few seconds to appear."
-            : err instanceof Error
-              ? err.message
-              : String(err);
-        setState({ kind: "error", message });
-      });
+
+    const attempt = (tries: number) => {
+      fetchTx(REST_URL, hash)
+        .then((tx) => !cancelled && setState({ kind: "ok", tx }))
+        .catch((err: unknown) => {
+          if (cancelled) return;
+          if (err instanceof TxNotFoundError && tries < MAX_TRIES) {
+            setState({ kind: "waiting", tries });
+            timer = window.setTimeout(() => attempt(tries + 1), RETRY_MS);
+            return;
+          }
+          const message =
+            err instanceof TxNotFoundError
+              ? "This transaction isn't on qorechain-diana. Check the hash, or reload in a minute if you only just sent it."
+              : err instanceof Error
+                ? err.message
+                : String(err);
+          setState({ kind: "error", message });
+        });
+    };
+    attempt(1);
+
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
   }, [hash]);
 
@@ -61,6 +78,9 @@ export function TxPage({ hash }: { hash: string }): JSX.Element {
       </header>
 
       {state.kind === "loading" && <p style={styles.muted}>Reading transaction…</p>}
+      {state.kind === "waiting" && (
+        <p style={styles.muted}>Waiting for the transaction to land in a block… ({state.tries * 2} s)</p>
+      )}
 
       {state.kind === "error" && (
         <p role="alert" style={styles.error}>
