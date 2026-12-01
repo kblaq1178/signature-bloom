@@ -7,9 +7,17 @@ import { Footer, Header, HowItWorks } from "./components/Chrome.js";
 import { LiveGarden, MyGarden } from "./components/Garden.js";
 import { PlantBox } from "./components/PlantBox.js";
 import { OpenTx, TxDetails } from "./components/TxPanels.js";
-import { REST_URL } from "./lib/config.js";
+import { FEATURED_ADDRESS, REST_URL } from "./lib/config.js";
 import { fmtInt } from "./lib/format.js";
-import { fetchTx, fetchTxs, RECENT_SENDS_QUERY, TxNotFoundError, type BloomTx } from "./lib/tx.js";
+import {
+  fetchTx,
+  fetchTxs,
+  isAddress,
+  RECENT_SENDS_QUERY,
+  senderQuery,
+  TxNotFoundError,
+  type BloomTx,
+} from "./lib/tx.js";
 
 // A just-planted tx can take a few blocks to be indexed; keep asking for ~40 s.
 const RETRY_MS = 2000;
@@ -107,18 +115,56 @@ export function App(): JSX.Element {
   }, []);
   useEffect(loadRecent, [loadRecent]);
 
-  // Reveal sections as they scroll into view.
+  // The featured address's newest bloom, if it has one (undefined = still looking).
+  const [featuredOwn, setFeaturedOwn] = useState<BloomTx | null | undefined>(
+    hash || !isAddress(FEATURED_ADDRESS) ? null : undefined,
+  );
   useEffect(() => {
-    const els = document.querySelectorAll(".reveal");
-    const io = new IntersectionObserver(
-      (entries) => entries.forEach((e) => e.isIntersecting && e.target.classList.add("is-visible")),
-      { rootMargin: "0px 0px -10% 0px" },
-    );
-    els.forEach((el) => io.observe(el));
-    return () => io.disconnect();
+    if (featuredOwn !== undefined) return;
+    fetchTxs(REST_URL, senderQuery(FEATURED_ADDRESS), 10)
+      .then((list) => setFeaturedOwn(list.find((t) => t.pq && t.verified) ?? null))
+      .catch(() => setFeaturedOwn(null));
+  }, [featuredOwn]);
+
+  // Fade sections in as they scroll into view. Content is never hidden by default:
+  // only sections that start below the fold are marked pending, and any that come
+  // within reach of the viewport are revealed, so nothing can stay invisible.
+  useEffect(() => {
+    const pending = new Set<Element>();
+    document.querySelectorAll(".reveal").forEach((el) => {
+      if (el.getBoundingClientRect().top > window.innerHeight) {
+        el.classList.add("is-pending");
+        pending.add(el);
+      }
+    });
+    let raf = 0;
+    const check = () => {
+      raf = 0;
+      pending.forEach((el) => {
+        if (el.getBoundingClientRect().top < window.innerHeight * 0.95) {
+          el.classList.remove("is-pending");
+          pending.delete(el);
+        }
+      });
+    };
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(check);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    // Safety net: reveal everything after a few seconds whatever happens.
+    const t = window.setTimeout(() => pending.forEach((el) => el.classList.remove("is-pending")), 4000);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      window.clearTimeout(t);
+      cancelAnimationFrame(raf);
+      document.querySelectorAll(".reveal.is-pending").forEach((el) => el.classList.remove("is-pending"));
+    };
   }, []);
 
-  const featured = recent?.find((t) => t.pq) ?? null;
+  // Wait for the featured-address lookup so the hero doesn't swap blooms mid-growth.
+  const featured = featuredOwn === undefined ? null : (featuredOwn ?? recent?.find((t) => t.pq) ?? null);
   const heroTx = hash ? (txState?.kind === "ok" ? txState.tx : null) : featured;
 
   let placeholder = "Growing…";
@@ -135,14 +181,14 @@ export function App(): JSX.Element {
             <BloomCard tx={heroTx} placeholder={placeholder} />
             {!hash && featured && (
               <a className="hero__caption mono" href={`/tx/${featured.hash}`}>
-                live · block #{fmtInt(featured.height)} · open this bloom →
+                {featured === featuredOwn ? "featured" : "live"} · block #{fmtInt(featured.height)} · open this bloom →
               </a>
             )}
           </div>
 
           <div className="hero__side">
             <h1 className="headline">
-              Every quantum-safe transaction <em>grows a flower.</em>
+              Every <span className="nowrap">quantum-safe</span> transaction <em>grows a flower.</em>
             </h1>
 
             {!hash && (

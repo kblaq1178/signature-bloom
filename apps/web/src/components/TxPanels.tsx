@@ -85,7 +85,7 @@ export function TxDetails({ tx }: { tx: BloomTx }): JSX.Element {
         {tx.pq && ratio > 1 && (
           <p className="serif-note">
             The post-quantum signature is {ratio}× the size of the classical one. Size isn't strength: the gold is what
-            a quantum computer could forge, the violet is what it can't.
+            a quantum computer could break, the violet is what it can't.
           </p>
         )}
       </div>

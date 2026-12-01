@@ -1,9 +1,14 @@
 import { useEffect, useState } from "react";
 
-import { REST_URL } from "../lib/config.js";
+import { FEATURED_ADDRESS, REST_URL } from "../lib/config.js";
 import { fmtInt } from "../lib/format.js";
 import { fetchTxs, isAddress, senderQuery, type BloomTx } from "../lib/tx.js";
 import { BloomCanvas } from "./BloomCanvas.js";
+
+/** MsgRegisterPQCKey / MsgRegisterPQCKeyV2: signed classically by design, since it registers the PQ key. */
+function isKeyRegistration(tx: BloomTx): boolean {
+  return /^MsgRegisterPQCKey/i.test(tx.msgType);
+}
 
 function GardenGrid({ txs }: { txs: BloomTx[] }): JSX.Element {
   return (
@@ -14,7 +19,18 @@ function GardenGrid({ txs }: { txs: BloomTx[] }): JSX.Element {
             <BloomCanvas input={tx} label={`Bloom of tx ${tx.hash.slice(0, 8)}`} caption={false} />
             <span className="garden__meta mono">
               <span>#{fmtInt(tx.height)}</span>
-              {tx.pq ? <span className="garden__pq">{tx.verified ? "✓ PQ" : "PQ"}</span> : <span>seed</span>}
+              {tx.pq ? (
+                <span className="garden__pq">{tx.verified ? "✓ PQ" : "PQ"}</span>
+              ) : isKeyRegistration(tx) ? (
+                <span
+                  className="garden__key"
+                  title="the last classical-only transaction, where this account registered its post-quantum key"
+                >
+                  key registered 🔑
+                </span>
+              ) : (
+                <span>seed</span>
+              )}
             </span>
           </a>
         </li>
@@ -92,14 +108,18 @@ export function MyGarden({ connected }: { connected: string | null }): JSX.Eleme
     };
   }, [address]);
 
-  function submit(e: React.FormEvent): void {
-    e.preventDefault();
-    const a = input.trim();
+  function show(a: string): void {
     if (!isAddress(a)) return;
+    setInput(a);
     setAddress(a);
     const url = new URL(window.location.href);
     url.searchParams.set("address", a);
     window.history.replaceState(null, "", url);
+  }
+
+  function submit(e: React.FormEvent): void {
+    e.preventDefault();
+    show(input.trim());
   }
 
   return (
@@ -124,9 +144,40 @@ export function MyGarden({ connected }: { connected: string | null }): JSX.Eleme
           </button>
         </form>
       </div>
+      {!address && (
+        <div className="empty">
+          <div className="empty__seeds" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+          </div>
+          <div>
+            <p className="empty__title">Nothing planted here yet</p>
+            <p className="muted small">
+              Connect QoreX in “Plant a bloom” and your garden appears here, or paste any <span className="mono">qor1…</span>{" "}
+              address above.
+            </p>
+          </div>
+          {isAddress(FEATURED_ADDRESS) && (
+            <button className="btn btn--ghost" onClick={() => show(FEATURED_ADDRESS)}>
+              See an example garden
+            </button>
+          )}
+        </div>
+      )}
       {state === "loading" && <Skeleton count={6} />}
       {state === "error" && <p className="error">Couldn't load that address's transactions. Try again in a moment.</p>}
-      {txs && txs.length === 0 && <p className="muted">No transactions sent from this address yet. Plant one above.</p>}
+      {txs && txs.length === 0 && (
+        <div className="empty">
+          <div>
+            <p className="empty__title">No transactions sent from this address yet</p>
+            <p className="muted small">
+              Its garden starts with the first transaction it signs.{" "}
+              <a href="/">Plant a bloom</a> to grow the first flower.
+            </p>
+          </div>
+        </div>
+      )}
       {txs && txs.length > 0 && <GardenGrid txs={txs} />}
     </section>
   );
