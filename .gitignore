@@ -21,3 +21,6 @@ Thumbs.db
 
 # local Claude Code config
 .claude/
+
+# video files (demo recordings stay out of the repo)
+*.mp4
