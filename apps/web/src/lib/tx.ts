@@ -17,6 +17,8 @@ export interface BloomTx {
   code: number;
   timestamp: string;
   memo: string;
+  /** Short type of the first message, e.g. "MsgSend". */
+  msgType: string;
   /** Signer address from the pqc_hybrid_verify event, else the first message's sender. */
   sender: string | null;
   /** tx.signatures[0], the secp256k1 signature. */
@@ -105,6 +107,7 @@ export function parseTx(res: GetTxResponse): BloomTx {
     code: r.code,
     timestamp: r.timestamp,
     memo: tx.body.memo ?? "",
+    msgType: String(firstMsg?.["@type"] ?? "").split(".").pop() ?? "",
     sender: attr(hybridEvent, "address") ?? msgSender,
     classical: tx.signatures[0] ? base64ToBytes(tx.signatures[0]) : new Uint8Array(),
     pq,
@@ -112,6 +115,31 @@ export function parseTx(res: GetTxResponse): BloomTx {
     hybridStatus,
   };
 }
+
+export const PUBLIC_REST = "https://api-testnet.qore.host";
+
+/** Public, shareable link to the raw GetTx JSON (the "raw proof"). */
+export function rawProofUrl(hash: string): string {
+  return `${PUBLIC_REST}/cosmos/tx/v1beta1/txs/${hash}`;
+}
+
+export function isAddress(s: string): boolean {
+  return /^qor1[02-9ac-hj-np-z]{38,58}$/.test(s.trim());
+}
+
+/** Newest-first search, e.g. `message.action='/cosmos.bank.v1beta1.MsgSend'`. */
+export async function fetchTxs(rest: string, query: string, limit = 12): Promise<BloomTx[]> {
+  const params = new URLSearchParams({ query, order_by: "ORDER_BY_DESC", limit: String(limit), page: "1" });
+  const res = await fetch(`${rest.replace(/\/$/, "")}/cosmos/tx/v1beta1/txs?${params}`);
+  if (!res.ok) throw new Error(`REST API returned ${res.status} for the transaction search.`);
+  const json = (await res.json()) as { txs?: GetTxResponse["tx"][]; tx_responses?: GetTxResponse["tx_response"][] };
+  const txs = json.txs ?? [];
+  const responses = json.tx_responses ?? [];
+  return responses.map((r, i) => parseTx({ tx: txs[i], tx_response: r }));
+}
+
+export const RECENT_SENDS_QUERY = "message.action='/cosmos.bank.v1beta1.MsgSend'";
+export const senderQuery = (address: string) => `message.sender='${address}'`;
 
 /** Fetch one transaction by hash. `rest` is the REST base, e.g. https://api-testnet.qore.host or /lcd. */
 export async function fetchTx(rest: string, hash: string): Promise<BloomTx> {

@@ -1,37 +1,87 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { createClient, fromBase, type QoreChainClient } from "@qorechain/sdk";
+import { createClient, type QoreChainClient } from "@qorechain/sdk";
 
+import { BloomCanvas } from "./components/BloomCanvas.js";
+import { Footer, Header, HowItWorks } from "./components/Chrome.js";
+import { LiveGarden, MyGarden } from "./components/Garden.js";
+import { PlantBox } from "./components/PlantBox.js";
+import { OpenTx, TxDetails } from "./components/TxPanels.js";
 import { REST_URL } from "./lib/config.js";
-import {
-  CHAIN_ID,
-  connectQorex,
-  explainWalletError,
-  FAUCET_URL,
-  getQorex,
-  hasPqcKey,
-  MAX_NOTE_BYTES,
-  noteBytes,
-  plantBloom,
-  WalletError,
-} from "./lib/qorex.js";
-import { isTxHash } from "./lib/tx.js";
+import { fmtInt } from "./lib/format.js";
+import { fetchTx, fetchTxs, RECENT_SENDS_QUERY, TxNotFoundError, type BloomTx } from "./lib/tx.js";
 
-type Status =
-  | { kind: "idle" }
-  | { kind: "busy"; text: string }
-  | { kind: "error"; error: WalletError };
+// A just-planted tx can take a few blocks to be indexed; keep asking for ~40 s.
+const RETRY_MS = 2000;
+const MAX_TRIES = 20;
 
-interface Account {
-  address: string;
-  /** Spendable uqor, or null if the balance couldn't be read. */
-  uqor: bigint | null;
-  /** Whether the chain has this account's ML-DSA-87 key; null if unknown. */
-  pqKey: boolean | null;
+type TxState =
+  | { kind: "loading" }
+  | { kind: "waiting"; tries: number }
+  | { kind: "error"; message: string }
+  | { kind: "ok"; tx: BloomTx };
+
+function useTx(hash: string | null): TxState | null {
+  const [state, setState] = useState<TxState>({ kind: "loading" });
+
+  useEffect(() => {
+    if (!hash) return;
+    let cancelled = false;
+    let timer: number | undefined;
+    setState({ kind: "loading" });
+
+    const attempt = (tries: number) => {
+      fetchTx(REST_URL, hash)
+        .then((tx) => !cancelled && setState({ kind: "ok", tx }))
+        .catch((err: unknown) => {
+          if (cancelled) return;
+          if (err instanceof TxNotFoundError && tries < MAX_TRIES) {
+            setState({ kind: "waiting", tries });
+            timer = window.setTimeout(() => attempt(tries + 1), RETRY_MS);
+            return;
+          }
+          const message =
+            err instanceof TxNotFoundError
+              ? "This transaction isn't on qorechain-diana. Check the hash, or reload in a minute if you only just sent it."
+              : err instanceof Error
+                ? err.message
+                : String(err);
+          setState({ kind: "error", message });
+        });
+    };
+    attempt(1);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [hash]);
+
+  return hash ? state : null;
 }
 
-function short(s: string): string {
-  return s.length > 20 ? `${s.slice(0, 10)}…${s.slice(-6)}` : s;
+/** /tx/<hash> shows one bloom; everything else is the home page. */
+function routeHash(): string | null {
+  const m = window.location.pathname.match(/^\/tx\/([0-9A-Fa-f]{64})\/?$/);
+  return m ? m[1].toUpperCase() : null;
+}
+
+function BloomCard({ tx, placeholder }: { tx: BloomTx | null; placeholder: string }): JSX.Element {
+  return (
+    <div className="bloom-card">
+      {tx ? (
+        <BloomCanvas
+          key={tx.hash}
+          input={tx}
+          animate
+          label={`Bloom of transaction ${tx.hash}: ${tx.classical.length} classical bytes as gold petals in the centre, ${tx.pq?.length ?? 0} post-quantum bytes as the bloom.`}
+        />
+      ) : (
+        <div className="bloom-card__placeholder">
+          <span>{placeholder}</span>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function App(): JSX.Element {
@@ -41,208 +91,98 @@ export function App(): JSX.Element {
     [],
   );
 
-  const [hasWallet, setHasWallet] = useState(() => getQorex() !== null);
-  const [account, setAccount] = useState<Account | null>(null);
-  const [note, setNote] = useState("");
-  const [status, setStatus] = useState<Status>({ kind: "idle" });
-  const [hash, setHash] = useState("");
+  const hash = useMemo(routeHash, []);
+  const txState = useTx(hash);
 
-  // Extensions can inject after first paint; keep looking for a few seconds.
+  const [recent, setRecent] = useState<BloomTx[] | null>(null);
+  const [recentError, setRecentError] = useState<string | null>(null);
+  const [connected, setConnected] = useState<string | null>(null);
+
+  const loadRecent = useCallback(() => {
+    setRecent(null);
+    setRecentError(null);
+    fetchTxs(REST_URL, RECENT_SENDS_QUERY, 12)
+      .then(setRecent)
+      .catch(() => setRecentError("Couldn't reach the testnet API. Try Refresh in a moment."));
+  }, []);
+  useEffect(loadRecent, [loadRecent]);
+
+  // Reveal sections as they scroll into view.
   useEffect(() => {
-    if (hasWallet) return;
-    let tries = 0;
-    const t = window.setInterval(() => {
-      tries += 1;
-      if (getQorex() !== null) setHasWallet(true);
-      if (getQorex() !== null || tries >= 10) window.clearInterval(t);
-    }, 500);
-    return () => window.clearInterval(t);
-  }, [hasWallet]);
-
-  const loadAccount = useCallback(
-    async (address: string) => {
-      const [balances, pqKey] = await Promise.all([
-        client.rest.getAllBalances(address).catch(() => null),
-        hasPqcKey(REST_URL, address),
-      ]);
-      const uqor = balances
-        ? BigInt((balances.balances as { denom: string; amount: string }[]).find((b) => b.denom === "uqor")?.amount ?? "0")
-        : null;
-      setAccount({ address, uqor, pqKey });
-    },
-    [client],
-  );
-
-  // QoreX fires this when the account, wallet or network changes.
-  useEffect(() => {
-    const onChange = () => {
-      setAccount(null);
-      setStatus({ kind: "idle" });
-    };
-    window.addEventListener("qorex_keystorechange", onChange);
-    return () => window.removeEventListener("qorex_keystorechange", onChange);
+    const els = document.querySelectorAll(".reveal");
+    const io = new IntersectionObserver(
+      (entries) => entries.forEach((e) => e.isIntersecting && e.target.classList.add("is-visible")),
+      { rootMargin: "0px 0px -10% 0px" },
+    );
+    els.forEach((el) => io.observe(el));
+    return () => io.disconnect();
   }, []);
 
-  async function connect(): Promise<void> {
-    setStatus({ kind: "busy", text: "Waiting for QoreX…" });
-    try {
-      const address = await connectQorex();
-      await loadAccount(address);
-      setStatus({ kind: "idle" });
-    } catch (err) {
-      setStatus({ kind: "error", error: explainWalletError(err) });
-    }
-  }
+  const featured = recent?.find((t) => t.pq) ?? null;
+  const heroTx = hash ? (txState?.kind === "ok" ? txState.tx : null) : featured;
 
-  async function plant(): Promise<void> {
-    if (!account) return;
-    setStatus({ kind: "busy", text: "Approve the transaction in QoreX…" });
-    try {
-      const txHash = await plantBloom(account.address, note.trim());
-      setStatus({ kind: "busy", text: "Planted. Opening your bloom…" });
-      window.location.assign(`/tx/${txHash}`);
-    } catch (err) {
-      setStatus({ kind: "error", error: explainWalletError(err) });
-    }
-  }
-
-  function openHash(e: React.FormEvent): void {
-    e.preventDefault();
-    if (isTxHash(hash)) window.location.assign(`/tx/${hash.trim().toUpperCase()}`);
-  }
-
-  const bytes = noteBytes(note.trim());
-  const busy = status.kind === "busy";
-  const lowFunds = account?.uqor !== null && account?.uqor !== undefined && account.uqor < 50_000n;
+  let placeholder = "Growing…";
+  if (txState?.kind === "waiting") placeholder = `Waiting for the transaction to land in a block… (${txState.tries * 2} s)`;
+  if (txState?.kind === "error") placeholder = "No bloom here";
+  if (!hash && recentError) placeholder = "The testnet API didn't answer";
 
   return (
-    <main className="page">
-      <header className="topbar">
-        <a href="/" className="brand">
-          Signature Bloom
-        </a>
-        <span className="muted small">
-          {client.network.chainId ?? CHAIN_ID} testnet
-        </span>
-      </header>
-
-      <section className="hero">
-        <h1>Every QoreChain transaction is signed twice.</h1>
-        <p>
-          Once with a 64-byte classical secp256k1 key, once with a 4,627-byte post-quantum ML-DSA-87 key. Signature
-          Bloom draws both, one dot per byte: <span className="gold">the gold core</span> is what a quantum computer
-          could break, <span className="violet">the bloom</span> is what it can't.
-        </p>
-      </section>
-
-      <section className="card">
-        <h2>Plant a bloom</h2>
-        <p className="muted">
-          Send yourself 1 uqor with a short note. QoreX signs it with both keys, and the note grows into your bloom.
-        </p>
-
-        {!account && (
-          <>
-            <button className="primary" onClick={connect} disabled={busy || !hasWallet}>
-              Connect QoreX
-            </button>
-            {!hasWallet && (
-              <p className="muted small">
-                QoreX isn't installed in this browser. Install the QoreX extension, switch it to testnet (
-                {CHAIN_ID}), and reload.
-              </p>
+    <>
+      <Header home={!hash} />
+      <main className="shell">
+        <section className="hero">
+          <div className="hero__art">
+            <BloomCard tx={heroTx} placeholder={placeholder} />
+            {!hash && featured && (
+              <a className="hero__caption mono" href={`/tx/${featured.hash}`}>
+                live · block #{fmtInt(featured.height)} · open this bloom →
+              </a>
             )}
-          </>
-        )}
+          </div>
 
-        {account && (
-          <>
-            <dl className="facts">
-              <dt>Account</dt>
-              <dd title={account.address}>{short(account.address)}</dd>
-              <dt>Balance</dt>
-              <dd>{account.uqor === null ? "unknown" : `${fromBase(account.uqor.toString())} QOR`}</dd>
-              <dt>Post-quantum key</dt>
-              <dd>
-                {account.pqKey === true && "registered"}
-                {account.pqKey === false && <span className="warn">not registered</span>}
-                {account.pqKey === null && "couldn't check"}
-              </dd>
-            </dl>
+          <div className="hero__side">
+            <h1 className="headline">
+              Every quantum-safe transaction <em>grows a flower.</em>
+            </h1>
 
-            {account.pqKey === false && (
-              <p className="warn small">
-                This account has no ML-DSA-87 key on chain yet, so it can't send hybrid-signed transactions. Register
-                it once in QoreX (about 0.09 QOR), then plant.
-              </p>
-            )}
-            {lowFunds && (
-              <p className="warn small">
-                You may not have enough testnet QOR for the fee.{" "}
-                <a href={FAUCET_URL} target="_blank" rel="noreferrer">
-                  Get some from the faucet
-                </a>
-                .
-              </p>
-            )}
-
-            <label className="field">
-              <span>Your note</span>
-              <textarea
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                rows={3}
-                placeholder="gm, post-quantum world"
-                disabled={busy}
-              />
-              <span className={`small ${bytes > MAX_NOTE_BYTES ? "warn" : "muted"}`}>
-                {bytes} / {MAX_NOTE_BYTES} bytes. The note goes on chain in the memo, in public, for good.
-              </span>
-            </label>
-
-            <button
-              className="primary"
-              onClick={plant}
-              disabled={busy || bytes === 0 || bytes > MAX_NOTE_BYTES || account.pqKey === false}
-            >
-              Plant bloom
-            </button>
-          </>
-        )}
-
-        {status.kind === "busy" && <p className="muted">{status.text}</p>}
-        {status.kind === "error" && (
-          <p role="alert" className="error">
-            {status.error.message}
-            {status.error.kind === "no-pq-key" && (
+            {!hash && (
               <>
-                {" "}
-                Need testnet QOR?{" "}
-                <a href={FAUCET_URL} target="_blank" rel="noreferrer">
-                  Faucet
-                </a>
-                .
+                <p className="lede">
+                  QoreChain signs each transaction twice: once with today's elliptic-curve key, once with{" "}
+                  <strong>ML-DSA-87</strong>, the NIST post-quantum standard. Signature Bloom draws both, one petal per
+                  byte. <span className="gold">The gold core</span> is what a quantum computer could break;{" "}
+                  <span className="violet">the bloom</span> is what it can't.
+                </p>
+                <PlantBox client={client} onConnected={setConnected} />
+                <OpenTx recent={recent} />
               </>
             )}
-          </p>
-        )}
-      </section>
 
-      <section className="card">
-        <h2>Open any transaction</h2>
-        <form onSubmit={openHash} className="row">
-          <input
-            value={hash}
-            onChange={(e) => setHash(e.target.value)}
-            placeholder="64-character tx hash"
-            aria-label="Transaction hash"
-            spellCheck={false}
-          />
-          <button type="submit" disabled={!isTxHash(hash)}>
-            Open bloom
-          </button>
-        </form>
-      </section>
-    </main>
+            {hash && (
+              <>
+                <OpenTx initial={hash} recent={recent} />
+                {txState?.kind === "ok" && <TxDetails tx={txState.tx} />}
+                {(txState?.kind === "loading" || txState?.kind === "waiting") && (
+                  <p className="muted">{txState.kind === "waiting" ? placeholder : "Reading transaction…"}</p>
+                )}
+                {txState?.kind === "error" && (
+                  <p role="alert" className="error">
+                    {txState.message}
+                  </p>
+                )}
+                <a href="/" className="small">
+                  ← Plant your own bloom
+                </a>
+              </>
+            )}
+          </div>
+        </section>
+
+        <LiveGarden txs={recent} error={recentError} onRefresh={loadRecent} />
+        <MyGarden connected={connected} />
+        <HowItWorks />
+      </main>
+      <Footer />
+    </>
   );
 }
