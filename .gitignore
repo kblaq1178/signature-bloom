@@ -1,0 +1,23 @@
+# dependencies and build output
+node_modules/
+dist/
+*.tsbuildinfo
+
+# secrets: never commit keys, seed phrases or env files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+mnemonic*
+seed*
+
+# logs and OS/editor files
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# local Claude Code config
+.claude/

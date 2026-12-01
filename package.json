@@ -1,0 +1,15 @@
+{
+  "name": "signature-bloom",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Generative art from QoreChain hybrid (secp256k1 + ML-DSA-87) transaction signatures.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "packageManager": "pnpm@12.25.1",
+  "scripts": {
+    "dev": "pnpm --filter ./apps/web dev",
+    "build": "pnpm --filter ./apps/web build"
+  }
+}

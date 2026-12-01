@@ -1,0 +1,6 @@
+packages:
+  - "apps/*"
+
+# Vite's bundler (esbuild) needs its install script to fetch its binary.
+allowBuilds:
+  esbuild: true
