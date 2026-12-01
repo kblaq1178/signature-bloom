@@ -15,6 +15,12 @@ export const REST_URL: string =
       ? "/lcd"
       : PUBLIC_TESTNET_REST;
 
+// Public address of the deployed site. Share links always point here, even when
+// shared from a local dev run. Override with VITE_SITE_URL (e.g. for a fork).
+export const SITE_URL: string = (
+  (import.meta.env.VITE_SITE_URL as string | undefined) ?? "https://signature-bloom-omega.vercel.app"
+).replace(/\/$/, "");
+
 // The home page hero shows this address's newest hybrid-signed tx when it has one,
 // otherwise the newest tx in the live garden. Override with VITE_FEATURED_ADDRESS.
 export const FEATURED_ADDRESS: string =

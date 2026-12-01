@@ -11,6 +11,12 @@ Built for the QoreChain **Build Before Q-Day** fest, Quantum Pass level: the app
 sends a hybrid post-quantum transaction through QoreX and reads it back from the
 chain.
 
+**Live: <https://signature-bloom-omega.vercel.app>**
+
+- A planted bloom: [first bloom from Lagos 🌸](https://signature-bloom-omega.vercel.app/tx/A0B8EA70EE67A91CE52D766A5C38C39B1A8C29558DFE0ACFE2FEF0BF80E97084)
+- A garden, with the key-registration seed: [qor1gcand6vd…w5mnwv](https://signature-bloom-omega.vercel.app/address/qor1gcand6vdvu57e0majdmyyktg26zh0mh9w5mnwv)
+- Testnet address used by the project: `qor1gcand6vdvu57e0majdmyyktg26zh0mh9w5mnwv`
+
 ![Home page: a bloom grown from a real testnet transaction](docs/screenshots/home.jpg)
 
 ## What you can do
@@ -19,8 +25,9 @@ chain.
   QoreX signs it with both keys; the page then opens your bloom.
 - **Open any transaction** by hash, or let "Surprise me" pick a recent one.
 - **Live garden:** the latest bank transfers on the testnet, each a different flower.
-- **My garden:** every transaction an address has sent. Accounts that sign
-  classically grow bare seeds; the PQC key registration shows as "key registered 🔑".
+- **My garden:** every transaction an address has sent, with a shareable link
+  at `/address/<qor1…>`. Accounts that sign classically grow bare seeds; the
+  PQC key registration shows as "key registered 🔑".
 - **Download a poster** (2048 × 2560 PNG) or **share on X**, and check the
   **raw proof**: the chain's own JSON for the transaction.
 
@@ -34,7 +41,9 @@ chain.
 
 ## Run it (Windows PowerShell)
 
-Requirements: **Node.js 22.13 or later** and **pnpm 9 or later**.
+Requirements: **Node.js 22** (22.13 or later; newer versions also work, pnpm just
+prints an "Unsupported engine" warning because the deploy pins 22.x) and
+**pnpm 9 or later**.
 
 ```powershell
 git clone https://github.com/kblaq1178/signature-bloom.git
@@ -69,10 +78,27 @@ Copy `apps/web/.env.example` to `apps/web/.env` to override:
 | `VITE_QORE_REST_URL` | `/lcd` in dev, `https://api-testnet.qore.host` in builds | REST endpoint |
 | `QORE_REST_PROXY_TARGET` | testnet REST | where the dev server's `/lcd` proxy points |
 | `VITE_FEATURED_ADDRESS` | the project's testnet address | whose newest bloom the home page features |
+| `VITE_SITE_URL` | `https://signature-bloom-omega.vercel.app` | the site address used in Share on X links |
+
+### Deploy (Vercel)
 
 A production build is a static site: the public testnet REST API answers
-browsers from any origin, so `apps/web/dist` can be hosted anywhere. Serve
-`index.html` for unknown paths so `/tx/<hash>` links work.
+browsers from any origin, so no server or proxy is needed. The live site runs
+on Vercel with these project settings:
+
+| Setting | Value |
+| --- | --- |
+| Root Directory | `apps/web` (with "include files outside the root directory" on) |
+| Framework Preset | Vite |
+| Install Command | `npx --yes pnpm@12.25.1 install --frozen-lockfile` |
+| Build Command | `npx --yes pnpm@12.25.1 run build && test -f dist/index.html` |
+| Output Directory | `dist` |
+| Node.js Version | 22.x |
+
+[`apps/web/vercel.json`](apps/web/vercel.json) sets the same commands and sends
+`/tx/<hash>`, `/address/<qor1…>` and other paths to `index.html`. pnpm is
+called through `npx` because the lockfile is pnpm 12's format. On any other
+host, serve `apps/web/dist` and fall back to `index.html` for unknown paths.
 
 ## How it works
 

@@ -1,6 +1,7 @@
 // Poster PNG (2048 x 2560, 4:5) and the share-on-X link for one bloom.
 
 import { createBloomScene } from "./bloom.js";
+import { SITE_URL } from "./config.js";
 import { fmtInt } from "./format.js";
 import type { BloomTx } from "./tx.js";
 
@@ -184,6 +185,6 @@ export function shareOnXText(tx: BloomTx): string {
 }
 
 export function shareOnXUrl(tx: BloomTx): string {
-  const url = `${window.location.origin}/tx/${tx.hash}`;
+  const url = `${SITE_URL}/tx/${tx.hash}`;
   return `https://x.com/intent/post?${new URLSearchParams({ text: shareOnXText(tx), url })}`;
 }
