@@ -10,6 +10,7 @@
   "packageManager": "pnpm@12.25.1",
   "scripts": {
     "dev": "pnpm --filter ./apps/web dev",
-    "build": "pnpm --filter ./apps/web build"
+    "build": "pnpm --filter ./apps/web build",
+    "read-tx": "pnpm --filter ./apps/web read-tx"
   }
 }
